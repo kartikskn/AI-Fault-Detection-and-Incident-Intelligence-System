@@ -1,4 +1,4 @@
-# Pulse — AI Fault Detection & Incident Intelligence System
+AI Fault Detection & Incident Intelligence System
 
 An end-to-end incident-intelligence pipeline built on
 simulated production telemetry, with an honestly-measured evaluation of
@@ -6,7 +6,7 @@ where it works and where it doesn't.
 
 ## Overview
 
-Pulse simulates production-style service telemetry with injected faults
+The system simulates production-style service telemetry with injected faults
 (latency spikes, memory leaks, config regressions, and more), detects
 unusual behaviour in that telemetry, groups related anomalies into
 incidents, ranks the most likely root cause for each incident, collects the
@@ -27,7 +27,7 @@ A real, completed `eval_fast` run, viewed through the Streamlit dashboard:
 incident navigator on the left, selected incident's timeline, top-3 ranked
 root causes, key evidence, and explanation together on one screen. No LLM
 provider was configured for this screenshot, so the explanation shown is
-Pulse's deterministic, evidence-only fallback — labelled as such in the UI,
+the system's deterministic, evidence-only fallback — labelled as such in the UI,
 not disguised as a model output.
 
 ## How It Works
@@ -133,7 +133,7 @@ key evidence, and the AI explanation together on one screen — each evidence
 item that names a metric can jump the timeline straight to it
 (docs/product.md FR-10.3). Raw technical detail (evidence IDs, detector
 names, lower-ranked candidates) stays available behind compact expanders
-rather than crowding the primary view. Reads Pulse exclusively through
+rather than crowding the primary view. It reads the system exclusively through
 the running API (`pulse.dashboard.api_client`) — never the database
 directly (docs/architecture.md §2.1). `PULSE_API_URL` overrides the API base
 URL if it isn't on `http://localhost:8000`.
