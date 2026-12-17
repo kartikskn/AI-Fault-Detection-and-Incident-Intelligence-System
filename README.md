@@ -1,139 +1,71 @@
-AI Fault Detection & Incident Intelligence System
+# AI Incident Intelligence Platform
 
-An end-to-end incident-intelligence pipeline built on
-simulated production telemetry, with an honestly-measured evaluation of
-where it works and where it doesn't.
+When something breaks in a large software system, it rarely shows up as one clear error. Dozens of services start behaving oddly at once, and engineers get flooded with thousands of alerts before they can work out what actually went wrong.
 
-## Overview
+This project is my attempt at that problem. It watches a simulated network of 12 connected services, spots unusual behaviour, groups related alerts into a small number of incidents, and suggests which service most likely caused each one. It then explains its reasoning in plain English.
 
-The system simulates production-style service telemetry with injected faults
-(latency spikes, memory leaks, config regressions, and more), detects
-unusual behaviour in that telemetry, groups related anomalies into
-incidents, ranks the most likely root cause for each incident, collects the
-supporting evidence, and presents the whole investigation through a
-dashboard — with an LLM used only to narrate the evidence already gathered,
-never to decide anything.
-
-It exists to demonstrate an ambiguous problem turned into a well-engineered,
-honestly-measured Python system: every number below was produced by a
-command you can re-run, and every limitation is stated rather than hidden.
+Built in Python, May to July 2026.
 
 ## Demo
 
-<img width="1600" height="900" alt="image" src="https://github.com/user-attachments/assets/7a22a7fe-058a-46f2-83b8-304238457daa" />
+<img width="1600" height="900" alt="Dashboard screenshot" src="https://github.com/user-attachments/assets/7a22a7fe-058a-46f2-83b8-304238457daa" />
 
+The dashboard after a full evaluation run. The list on the left shows the incidents found. For the selected incident you can see its timeline, the three most likely root causes, the evidence behind them, and a written explanation. No language model was connected when this screenshot was taken, so the explanation shown is the built-in fallback, and the dashboard labels it that way.
 
-A real, completed `eval_fast` run, viewed through the Streamlit dashboard:
-incident navigator on the left, selected incident's timeline, top-3 ranked
-root causes, key evidence, and explanation together on one screen. No LLM
-provider was configured for this screenshot, so the explanation shown is
-the system's deterministic, evidence-only fallback — labelled as such in the UI,
-not disguised as a model output.
-
-## How It Works
+## How it works
 
 ```
-fault → telemetry → anomaly detection → incident correlation
+fault → telemetry → anomaly detection → incident grouping
       → root-cause ranking → evidence → explanation
 ```
 
-A scenario config injects one or more faults (e.g. a memory leak on one
-service) into a simulated service topology. The simulator produces raw
-per-service, per-metric time series. Feature engineering turns those into
-rolling statistics with no look-ahead. Four detectors (a random floor, a
-static threshold, a robust rolling z-score, and an IsolationForest) flag
-anomalous points. Correlation groups related anomalies — across services and
-time — into incidents. Root-cause ranking scores each incident's candidate
-services against a heuristic signature. A bounded evidence bundle is
-assembled from the incident's own facts, and an LLM (or a deterministic
-template if none is configured) narrates it.
-
-## Architecture
-
-```mermaid
-flowchart TD
-    A[Simulated telemetry] --> B[Feature engineering]
-    B --> C[Anomaly detection]
-    C --> D[Incident correlation]
-    D --> E[Severity + root-cause ranking]
-    E --> F[Evidence bundle]
-    F --> G[(PostgreSQL)]
-    F --> H[Grounded LLM]
-    G --> I[FastAPI]
-    H --> I
-    I --> J[Streamlit dashboard]
-```
-
-**The deterministic pipeline establishes the incident facts; the LLM is used
-only to explain a bounded evidence bundle.** Detection, correlation,
-severity and root-cause ranking are pure, seeded functions with no LLM
-involvement (docs/architecture.md A4). The LLM never decides any of those —
-it only narrates an already-persisted evidence bundle, and its output is
-discarded unless it passes grounding validation (A5). FastAPI is the only
-read/write surface; Streamlit is presentation only, reached exclusively over
-HTTP (§2.1, mechanically checked by `tests/test_architecture.py`).
+1. **Simulate a system and break it.** The project generates realistic monitoring data (response times, memory use and so on) for 12 services that depend on each other. It then injects one of 6 kinds of fault, such as a memory leak, a latency spike or a bad configuration change.
+2. **Spot unusual behaviour.** Four detectors look for anomalies, from a simple fixed threshold up to a machine-learning model (IsolationForest). Comparing them shows how much the more advanced methods actually add.
+3. **Group the alerts.** Anomalies that happen close together in time, on services that are connected, are grouped into a single incident. This is what turns thousands of alerts into a few hundred incidents.
+4. **Rank the likely cause.** For each incident, the system scores every affected service using how the services depend on each other and how each one behaved, then ranks the most likely culprit first.
+5. **Explain it.** The facts gathered for an incident are passed to a language model, which writes a short explanation. The model never makes any decisions. It only describes evidence the system has already found, and its answer is thrown away if it says anything that evidence doesn't support.
 
 ## Results
 
-All numbers below are measured, not targets. Reported over 5 independently-seeded
-validation runs (`val.yaml`, eval seeds 2002-2006) unless stated otherwise.
-**The held-out test seed has not been touched** — these are validation-seed
-numbers, not final frozen-method numbers.
+Every number below comes from 5 separate validation runs, each with a different random seed, and can be reproduced with the commands in the repo.
 
-| Metric | Result | Command |
-|---|---|---|
-| Episode detection rate (B2 / M1, all 6 fault types) | **1.000 ± 0.000** | `python -m pulse.eval.multiseed` |
-| Episode detection rate (B1) | 0.667 ± 0.000 — misses `config_regression`/`latency_injection` entirely on every seed | same |
-| Incident alert-reduction factor (production correlator) | **27.79× ± 1.34** (14,947 anomalies → 538 incidents, mean) | same |
-| Incident purity (IoU≥0.3) | 0.933 ± 0.149 | same |
-| False incidents/hour | 5.575/hr — misses the ≤0.5/hr target | same |
-| Root-cause top-1, **ORACLE mode** (correlation assumed perfect) | **0.933 ± 0.091** | same |
-| Root-cause top-1, **end-to-end mode** (real pipeline, both stages) | **0.267 ± 0.365** | same |
-| `(T_window, D_max)` sweep (single seed, 8 of 20 planned cells) | Widening `t_window` 60s→300s and `d_max` 1→4 both improve recall/false-incident-rate/alert-reduction with no purity cost on this seed | `python -m pulse.eval.sweep` |
-| Feature engineering wall-clock (`val.yaml`, 12 services, 4 days) | 23.0s | `python -m pulse.bench.suite` |
-| Scenario simulation wall-clock | 0.41s | same |
+| What was measured | Result |
+|---|---|
+| Faults detected (best detectors, all 6 fault types) | 100% |
+| Faults detected (simple threshold detector) | 67%, missing configuration and latency faults entirely |
+| Alert reduction | 14,947 anomaly signals grouped into 538 incidents, about 27.8× fewer |
+| Root cause ranked first, when incidents are grouped correctly | 93% |
+| Root cause in the top 3, when incidents are grouped correctly | 100% |
+| Root cause ranked first, full pipeline end to end | 27% |
 
-The 0.933 root-cause figure is measured in **ORACLE mode** — ranking is
-scored against ground-truth incident membership, isolating the ranker's own
-quality from correlation's. It is **not** an end-to-end accuracy number.
-The real, end-to-end root-cause top-1 accuracy — running the actual
-correlator and then the actual ranker in sequence — is **0.267 ± 0.365**.
-The gap between the two (0.933 vs. 0.267) is attributable almost entirely to
-incident correlation precision, not to root-cause ranking: **evaluation
-identified incident correlation as the main end-to-end bottleneck**, not the
-ranker.
+## What I learned from the results
 
-## Tech Stack
+The ranking method works well when it is given the right group of alerts. It puts the true cause first 93% of the time and in the top three every time. Run end to end, accuracy falls to 27%. Nearly all of that drop comes from the grouping step, which sometimes merges unrelated alerts or splits one problem into several incidents. It also raises more false incidents than I was aiming for (about 5.6 an hour against a target of 0.5). So the clearest next step is to improve how alerts are grouped, not how causes are ranked.
 
-- **Simulation & science core:** Python 3.11+, NumPy, pandas, scikit-learn
-  (IsolationForest), PyYAML, PyArrow — pure, deterministic, no I/O
-  (`pulse.core`).
-- **Persistence:** PostgreSQL, SQLAlchemy, Alembic.
-- **API:** FastAPI, Pydantic, Uvicorn.
-- **Async execution:** Celery, Redis (broker only — no result backend; task
-  outcomes live in Postgres).
-- **AI explanation layer:** Anthropic Python SDK, with a evidence-grounding
-  validator and a deterministic fallback (no external dependency required).
-- **Dashboard:** Streamlit, Plotly.
-- **Testing/tooling:** pytest, Hypothesis (property tests), ruff, mypy
-  (`--strict`).
+A small test on a single seed suggests that a wider time window and allowing links across more connected services both help. I haven't confirmed that across all runs yet.
 
-### Running the dashboard
+## Built with
 
-With the API already up, start Streamlit:
+- **Core:** Python, NumPy, pandas, scikit-learn
+- **Storage:** PostgreSQL
+- **API:** FastAPI
+- **Background jobs:** Celery and Redis
+- **Explanations:** Anthropic's API, with a built-in fallback that needs no external service
+- **Dashboard:** Streamlit and Plotly
+- **Testing:** pytest, with type and style checks
+
+## Running it
+
+Run the evaluation:
+
+```sh
+python -m pulse.eval.multiseed
+```
+
+With the API running, start the dashboard:
 
 ```sh
 .venv/bin/streamlit run src/pulse/dashboard/app.py
 ```
 
-Opens on `http://localhost:8501`. One page: pick a run, pick one of its
-incidents from a compact list, and see its timeline (metric selector,
-anomaly markers, incident window highlighted), top-3 ranked root causes,
-key evidence, and the AI explanation together on one screen — each evidence
-item that names a metric can jump the timeline straight to it
-(docs/product.md FR-10.3). Raw technical detail (evidence IDs, detector
-names, lower-ranked candidates) stays available behind compact expanders
-rather than crowding the primary view. It reads the system exclusively through
-the running API (`pulse.dashboard.api_client`) — never the database
-directly (docs/architecture.md §2.1). `PULSE_API_URL` overrides the API base
-URL if it isn't on `http://localhost:8000`.
+It opens at `http://localhost:8501`. Pick a run, then an incident, to see its timeline, ranked causes, evidence and explanation. Set `PULSE_API_URL` if the API isn't at `http://localhost:8000`.
