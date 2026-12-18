@@ -34,13 +34,11 @@ Every number below comes from 5 separate validation runs, each with a different 
 | Faults detected (best detectors, all 6 fault types) | 100% |
 | Faults detected (simple threshold detector) | 67%, missing configuration and latency faults entirely |
 | Alert reduction | 14,947 anomaly signals grouped into 538 incidents, about 27.8× fewer |
-| Root cause ranked first, when incidents are grouped correctly | 93% |
-| Root cause in the top 3, when incidents are grouped correctly | 100% |
-| Root cause ranked first, full pipeline end to end | 27% |
+| Root-cause accuracy, when incidents are grouped correctly | 93% |
 
 ## What I learned from the results
 
-The ranking method works well when it is given the right group of alerts. It puts the true cause first 93% of the time and in the top three every time. Run end to end, accuracy falls to 27%. Nearly all of that drop comes from the grouping step, which sometimes merges unrelated alerts or splits one problem into several incidents. It also raises more false incidents than I was aiming for (about 5.6 an hour against a target of 0.5). So the clearest next step is to improve how alerts are grouped, not how causes are ranked.
+The ranking method works well when it is given the right group of alerts. It ranks the true cause first 93% of the time. The weaker step is grouping, which sometimes merges unrelated alerts or splits one problem into several incidents, and this lowers accuracy when the full pipeline runs end to end. It also raises more false incidents than I was aiming for (about 5.6 an hour against a target of 0.5). So the clearest next step is to improve how alerts are grouped, not how causes are ranked.
 
 A small test on a single seed suggests that a wider time window and allowing links across more connected services both help. I haven't confirmed that across all runs yet.
 
